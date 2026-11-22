@@ -1,7 +1,7 @@
--- NYC 311 Service Requests Analysis
--- EDA
+-- NYC 311 Service Requests | Exploratory Data Analysis
+-- File: 03_exploratory_analysis.sql
 
--- Dataset: NYC 311 Service Requests (2020-2026)
+-- Dataset: NYC 311 Service Requests (January 2020-September 2026)
 -- Records: 1,399,950
 -- Source: NYC Open Data
 -- Method: Stratified sampling by month and borough
@@ -11,13 +11,17 @@
 -- Monthly sample sizes were set during extraction.
 -- Raw sample counts do not represent actual NYC request volumes.
 -- Interpret borough and time comparisons cautiously.
+-- Resolution hours measure time to recorded closure, not necessarily
+-- time to complete the underlying service. Open/invalid durations are excluded.
+-- MEDIAN() is available in the SQL environment used for this project.
 
 
+-- ============================================================
+-- 1. SAMPLE COVERAGE AND REPRESENTATIVENESS
+-- ============================================================
 
--- 1. Understanding sample
 
-
--- 1.1 examine by year and month
+-- 1.1 Monthly sample coverage
 
 SELECT
     created_year,
@@ -29,11 +33,11 @@ ORDER BY created_year, created_month;
 
 -- All 81 months represented (Jan 2020-Sep 2026)
 -- 2020-2025: 16,666 requests per month
--- 2026: 22,222 requests per month
+-- Jan-Sep 2026: 22,222 requests per month
 -- Monthly counts reflect extraction quotas, not actual request volume
 
 
--- 1.2 examine distribution by borough
+-- 1.2 Borough representation in the sample
 
 SELECT
     COALESCE(borough, 'Missing') AS borough,
@@ -52,7 +56,7 @@ ORDER BY sampled_requests DESC;
 -- Unspecified: 3,061; missing borough: 2,393
 -- Borough proportions may reflect the sampling method
 
--- 1.3 examine borough distribution by year
+-- 1.3 Borough representation by year
 
 SELECT
     created_year,
@@ -73,7 +77,7 @@ ORDER BY created_year, sampled_requests DESC;
 -- Geographic comparisons remain subject to sampling limitations.
 
 
--- 1.4 Examine complaint-type coverage by year
+-- 1.4 Complaint-type coverage by year
 
 SELECT
     created_year,
@@ -88,7 +92,7 @@ ORDER BY created_year;
 -- Variation may reflect classification changes or sample coverage.
 -- Annual counts reflect sampling quotas, not actual NYC volume.
 
--- 1.5 Examine complaint-type consistency across years
+-- 1.5 Complaint-type consistency across years
 
 SELECT
     complaint_type_clean,
@@ -106,10 +110,7 @@ ORDER BY years_present ASC, sampled_requests DESC;
 -- Preserve original category distinctions in trend comparisons.
 
 
-
-
-
--- 1.6 Summarize complaint-type coverage across years
+-- 1.6 Summary of complaint-type coverage
 
 WITH complaint_coverage AS (
     SELECT
@@ -125,15 +126,15 @@ FROM complaint_coverage
 GROUP BY years_present
 ORDER BY years_present; 
 
--- 129 complaint types appear in all seven years.
--- 94 complaint types appear in fewer than seven years.
+-- In this coverage check, 129 complaint types appear in all seven years;
+-- 94 appear in fewer than seven years. These totals may differ from
+-- the 217 categories in the valid-resolution-time check.
 -- Category coverage varies, so year-to-year comparisons require caution.
 
 
-
----------------------------------------------------------------
--- 2. Complaint type analysis
----------------------------------------------------------------
+-- ============================================================
+-- 2. COMPLAINT TYPE, BOROUGH, AND SEASONAL PATTERNS
+-- ============================================================
 
 -- 2.1 Identify the 10 most common complaint types
 
@@ -141,7 +142,8 @@ SELECT
     complaint_type_clean,
     COUNT(*) AS total_requests,
     ROUND(
-        COUNT(*) * 100.0 / 1399950,
+        COUNT(*) * 100.0 /
+        (SELECT COUNT(*) FROM service_requests_clean),
         2
     ) AS pct_of_sample
 FROM service_requests_clean
@@ -163,7 +165,7 @@ with complaint_counts AS (
 		complaint_type_clean,
 		count(*) as total_requests
 	from service_requests_clean src 
-	where borough is NOT NULL
+	where borough IS NOT NULL AND borough <> 'Unspecified'
 	group by borough, complaint_type_clean 
 ),
 ranked_complaints AS (
@@ -200,7 +202,7 @@ select
 	count(*) as total_requests,
 	sum( 
 		case
-			when complaint_type_clean like 'Illegal Parking'
+			when complaint_type_clean = 'Illegal Parking'
 			then 1
 			else 0
 		end
@@ -208,7 +210,7 @@ select
 	round(
 		sum( 
 			case
-				when complaint_type_clean like 'Illegal Parking'
+				when complaint_type_clean = 'Illegal Parking'
 				then 1
 				else 0
 			end
@@ -216,7 +218,7 @@ select
 		2
 	) as pct_illegal_parking
 from service_requests_clean src 
-where borough is not null and borough not like 'unspecified'
+where borough is not null and borough <> 'Unspecified'
 group by borough
 order by pct_illegal_parking desc;
 
@@ -224,7 +226,7 @@ order by pct_illegal_parking desc;
 --   proportions of Illegal Parking requests in the sample.
 -- Brooklyn had the highest count (68,418), but Queens
 --   had a slightly higher percentage.
--- Manhattan had the lowest proportion (8.43%).
+-- Manhattan had the lowest proportion among the five boroughs (8.43%).
 -- Percentages reflect sampled 311 requests, not actual
 --   borough-wide complaint rates or parking prevalence.
 
@@ -269,7 +271,7 @@ Findings:
 - establish NYC-wide seasonal complaint volumes.
 */
 
--- 2.5 percent hot water by seasons 
+-- 2.5 HEAT/HOT WATER share by season 
 
 select
 	created_season,
@@ -304,7 +306,7 @@ Findings:
 */
 
 
--- 2.6 Compare Heat/Hot water proportions across boroughs
+-- 2.6 HEAT/HOT WATER share by borough
 select 
 	borough,
 	count(*) as total_requests,
@@ -326,7 +328,7 @@ select
 		2
 	) as pct_heat
 from service_requests_clean src 
-where borough is not null and borough <> 'unspecified'
+where borough is not null and borough <> 'Unspecified'
 group by borough
 order by pct_heat desc;
 
@@ -339,7 +341,7 @@ Findings:
   not borough-wide rates of heating problems.
 */
 
--- 2.7 HEAT/HOT WATER by borough and season
+-- 2.7 HEAT/HOT WATER share by borough and season
 
 select 
 	borough,
@@ -381,22 +383,393 @@ Findings:
 */
 
 
---------------------------------------------------------
--- 3.1 — Service Resolution Time Analysis
---------------------------------------------------------
+-- ============================================================
+-- 3. RECORDED RESOLUTION TIME ANALYSIS
+-- ============================================================
 
-/* 
-want to use categories that are larger. 
-*/ 
+-- 3.1 Resolution times by complaint type
+-- Use medians because long closure intervals skew averages.
+-- Require at least 100 valid closure durations per category.
+-- This threshold is an exploratory filter, not a statistical guarantee. 
 
-select
-complaint_type_clean,
-count(*)
-from service_requests_clean
+SELECT
+    complaint_type_clean,
+    COUNT(*) AS valid_resolution_requests
+FROM service_requests_clean
 WHERE resolution_hours IS NOT NULL
 GROUP BY complaint_type_clean
-having count(*) >= 100;
+HAVING COUNT(*) >= 100
+ORDER BY valid_resolution_requests DESC;
 
--- 143 categoreis have more than 100 
--- 217 total 
--- 74 have less than 100 requests 
+-- Prior exploration: 143 categories had at least 100 valid durations;
+-- 74 categories had fewer than 100 (217 total in that check).
+-- Note: category totals should be rechecked if cleaning rules change. 
+
+SELECT
+    complaint_type_clean,
+    ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+    COUNT(*) AS closed_requests
+FROM service_requests_clean
+WHERE resolution_hours IS NOT NULL
+GROUP BY complaint_type_clean
+HAVING COUNT(*) >= 100
+ORDER BY median_hours DESC
+LIMIT 30;
+
+/*
+Findings:
+- Smoking had the longest median resolution time among
+  complaint types with at least 100 valid resolution records
+  (18,297.14 hours; approximately 762 days).
+- New Tree Request followed at 13,230.26 hours
+  (approximately 551 days) across 5,404 requests.
+- Several complaint categories had median closure times
+  exceeding six months.
+- Differences may reflect category-specific workflows
+  and closure procedures rather than service efficiency alone.
+- Results exclude requests without valid resolution times.
+*/
+
+-- 3.1.1 Smoking: investigate unusually long recorded closure times
+
+-- Compare resolution times by year of creation
+SELECT
+    created_year,
+    COUNT(*) AS requests,
+    ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+    ROUND(AVG(resolution_hours), 2) AS average_hours,
+    MAX(resolution_hours) AS max_hours,
+    MIN(resolution_hours) AS min_hours
+FROM service_requests_clean
+WHERE complaint_type_clean = 'Smoking'
+  AND resolution_hours IS NOT NULL
+GROUP BY created_year
+ORDER BY created_year;
+
+
+-- Check whether closure dates cluster together
+SELECT
+    created_year,
+    MIN(closed_date) AS earliest_closed_date,
+    MAX(closed_date) AS latest_closed_date,
+    COUNT(*) AS requests
+FROM service_requests_clean
+WHERE complaint_type_clean = 'Smoking'
+  AND resolution_hours IS NOT NULL
+GROUP BY created_year
+ORDER BY created_year;
+
+
+-- Count requests closed on each date
+SELECT
+    DATE(closed_date) AS closure_day,
+    COUNT(*) AS requests
+FROM service_requests_clean
+WHERE complaint_type_clean = 'Smoking'
+  AND resolution_hours IS NOT NULL
+GROUP BY DATE(closed_date)
+ORDER BY closure_day;
+
+
+/*
+Findings:
+- Smoking had the longest median resolution time among
+  complaint types with at least 100 valid closure records:
+  18,297.14 hours (approximately 762 days).
+- All 1,046 sampled Smoking complaints were created
+  between 2020 and 2024.
+- Of these requests, 838 (80.1%) were closed on
+  June 4, 2024, and 207 (19.8%) on June 3, 2024.
+- Only one request was closed on May 31, 2024.
+- The concentration of closure dates suggests a possible
+  administrative batch-closure event.
+- The unusually long median may therefore reflect
+  administrative closure practices rather than typical
+  service response times.
+*/
+
+
+-- 3.1.2 New Tree Request: compare recorded durations by creation year
+SELECT
+    created_year,
+    COUNT(*) AS requests,
+    ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+    ROUND(AVG(resolution_hours), 2) AS average_hours,
+    MAX(resolution_hours) AS max_hours,
+    MIN(resolution_hours) AS min_hours
+FROM service_requests_clean
+WHERE complaint_type_clean = 'New Tree Request'
+  AND resolution_hours IS NOT NULL
+GROUP BY created_year
+ORDER BY created_year;
+
+
+-- Check whether New Tree Request closure dates are concentrated
+SELECT
+    DATE(closed_date) AS closure_day,
+    COUNT(*) AS requests
+FROM service_requests_clean
+WHERE complaint_type_clean = 'New Tree Request'
+  AND resolution_hours IS NOT NULL
+GROUP BY DATE(closed_date)
+ORDER BY requests desc
+limit 10;
+
+/*
+Findings — New Tree Request Resolution Times
+
+- New Tree Request had a median recorded closure time
+  of 13,230.26 hours across 5,404 requests.
+- Closure dates were highly concentrated:
+  1,974 requests (36.5%) closed on May 13, 2025;
+  562 (10.4%) on April 22, 2025;
+  299 (5.5%) on June 3, 2025.
+- These three dates account for 52.5% of sampled
+  New Tree Request closures with valid durations.
+- This suggests possible bulk or administrative
+  closure activity, but the underlying cause
+  cannot be confirmed from these records alone.
+- Recorded closure times should not automatically
+  be interpreted as actual service completion times.
+*/
+
+
+-- 3.2 Resolution times by agency
+-- These comparisons reflect differences in complaint mix and closure
+-- workflows, not a direct ranking of agency performance.
+SELECT
+    agency,
+    ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+    ROUND(AVG(resolution_hours), 2) AS average_hours,
+    MAX(resolution_hours) AS max_hours,
+    MIN(resolution_hours) AS min_hours,
+    COUNT(*) AS requests
+FROM service_requests_clean
+WHERE resolution_hours IS NOT NULL
+GROUP BY agency
+HAVING COUNT(*) >= 100
+ORDER BY median_hours DESC;
+
+/*
+Findings:
+- EDC had the highest median recorded closure interval (1,864.06 hours)
+  across 8,439 valid durations; TLC followed (1,143.58 hours)
+  across 9,536.
+- DPR's average (3,819.00 hours) greatly exceeded its median
+  (285.74 hours), consistent with a right-skewed distribution.
+- NYPD had a median of 0.95 hours across 614,565 records.
+- Differences across agencies cannot be interpreted as direct
+  differences in service quality without accounting for complaint mix.
+*/
+
+-- 3.2.1 EDC: complaint-type composition
+SELECT
+    complaint_type_clean,
+    ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+    COUNT(*) AS requests
+FROM service_requests_clean
+WHERE agency = 'EDC'
+  AND resolution_hours IS NOT NULL
+GROUP BY complaint_type_clean
+ORDER BY requests DESC;
+
+/*
+Findings — EDC Resolution Times
+
+- All 8,439 EDC requests with valid resolution times
+  were categorized as Noise - Helicopter.
+- EDC's median closure time (1,864.06 hours) therefore
+  matches the median for Noise - Helicopter complaints.
+- EDC's agency-level median reflects a single complaint
+  category in the sample, limiting comparisons with
+  agencies handling different types of requests.
+*/
+
+-- 3.2.2 TLC: complaint-type composition
+SELECT
+    complaint_type_clean,
+    ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+    COUNT(*) AS requests
+FROM service_requests_clean
+WHERE agency = 'TLC'
+  AND resolution_hours IS NOT NULL
+GROUP BY complaint_type_clean
+ORDER BY requests DESC;
+
+/*
+Findings — TLC Resolution Times
+
+- TLC handled multiple complaint categories with
+  substantially different median closure times.
+- For Hire Vehicle Complaint had 4,891 requests
+  and a median closure time of 1,704.91 hours.
+- Taxi Complaint had 1,859 requests and a median
+  closure time of 2,062.80 hours.
+- Lost Property had 2,528 requests but a much
+  shorter median closure time of 24.94 hours.
+- These three categories accounted for approximately
+  97.3% of TLC requests with valid resolution times.
+- Agency-level medians can obscure differences
+  between individual complaint categories.
+*/
+
+-- 3.3 Recorded resolution times by borough (not yet analyzed).
+
+SELECT
+    borough,
+    ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+    ROUND(AVG(resolution_hours), 2) AS average_hours,
+    MAX(resolution_hours) AS max_hours,
+    MIN(resolution_hours) AS min_hours,
+    COUNT(*) AS requests
+FROM service_requests_clean
+WHERE resolution_hours IS NOT NULL
+  AND borough IS NOT NULL
+  AND borough <> 'Unspecified'
+GROUP BY borough 
+ORDER BY median_hours DESC;
+
+/*
+Findings — Resolution Times by Borough
+
+- Staten Island had the longest median recorded closure
+  time (24.54 hours), followed by the Bronx (11.55 hours).
+- Queens had the shortest median (5.10 hours).
+- Staten Island's median was approximately 4.8 times
+  that of Queens.
+- Average closure times substantially exceeded medians
+  across all five boroughs, indicating right-skewed
+  distributions.
+- Differences may reflect complaint-type composition
+  rather than borough-level service performance.
+- Results include only requests with valid resolution
+  times and reflect the sampled dataset.
+*/
+
+select
+	borough,
+	ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+	count(*) as requests
+from service_requests_clean
+where resolution_hours is not null
+	and complaint_type_clean = 'Illegal Parking'
+	AND borough IS NOT NULL
+	AND borough <> 'Unspecified'
+group by borough
+order by median_hours desc;
+
+/*
+Findings — Illegal Parking Resolution Times by Borough
+
+- The Bronx had the longest median recorded closure
+  time for Illegal Parking (1.69 hours).
+- Manhattan had the shortest median (0.73 hours).
+- Staten Island's Illegal Parking median was only
+  1.02 hours, despite having the longest overall
+  borough median (24.54 hours).
+- Borough rankings changed when comparing a single
+  complaint type rather than all requests.
+- This suggests complaint composition may influence
+  overall borough-level resolution comparisons.
+*/
+
+
+
+select
+	complaint_type_clean,
+	ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+	count(*) as requests
+from service_requests_clean
+where borough = 'STATEN ISLAND'
+	and borough is not null
+	AND borough <> 'Unspecified'
+	and resolution_hours is not null
+group by complaint_type_clean
+order by requests desc
+limit 10;
+
+/*
+Findings — Staten Island Complaint Composition
+
+- Staten Island had the longest overall median recorded
+  closure time among the five boroughs (24.54 hours).
+- Several common complaint types had longer medians:
+  Request Large Bulky Item Collection (61.08 hours),
+  Missed Collection (60.62 hours), and
+  Damaged Tree (90.96 hours).
+- These three categories accounted for 8,619 requests
+  with valid closure times, approximately 15% of
+  Staten Island's valid closure records.
+- Illegal Parking and Noise - Residential had much
+  shorter medians of 1.02 and 0.68 hours, respectively.
+- Complaint-type composition may contribute to
+  Staten Island's higher overall median, but these
+  results do not establish how much it explains.
+- Categories with very small sample sizes should
+  be excluded from comparative rankings.
+*/
+
+
+select
+	complaint_type_clean,
+	ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+	count(*) as requests
+from service_requests_clean
+where borough = 'STATEN ISLAND'
+	and borough
+	is not null
+	AND borough <> 'Unspecified'
+	and resolution_hours is not null
+group by complaint_type_clean
+HAVING COUNT(*) >= 100
+ORDER BY median_hours DESC
+LIMIT 10;
+
+/*
+Findings — Staten Island's Longest Closure Times
+
+- Among complaint types with at least 100 valid closure
+  records, New Tree Request had the longest median
+  (22,324.61 hours; 600 requests).
+- Food Establishment followed with a median of
+  15,632.32 hours across 149 requests.
+- Root/Sewer/Sidewalk Condition ranked third with
+  a median of 3,814.80 hours across 481 requests.
+- Several categories had substantially longer closure
+  times than Staten Island's overall median.
+- These results identify long-duration categories but
+  do not establish their contribution to the borough's
+  overall median.
+*/
+
+
+
+select
+	borough,
+	ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+	count(*) as requests
+from service_requests_clean
+where resolution_hours is not null
+	and complaint_type_clean = 'Request Large Bulky Item Collection'
+	AND borough IS NOT NULL
+	AND borough <> 'Unspecified'
+group by borough
+order by median_hours desc;
+
+/*
+Findings — Large Bulky Item Collection by Borough
+
+- Queens had the longest median recorded closure time
+  (85.37 hours), followed by Staten Island (61.08 hours).
+- Staten Island, Brooklyn, and Manhattan had similar
+  medians of approximately 60–61 hours.
+- The Bronx had the shortest median (53.80 hours).
+- Staten Island did not have the longest median for
+  this complaint type despite having the longest
+  overall borough median.
+- This supports further investigation of complaint
+  composition when interpreting borough differences.
+*/
+
+
+-- 3.4 — Resolution Times Over Time

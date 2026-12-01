@@ -773,3 +773,244 @@ Findings — Large Bulky Item Collection by Borough
 
 
 -- 3.4 — Resolution Times Over Time
+
+
+-- 3.4.1 Annual closure-time trends
+Select 
+	created_year,
+	count(*) as requests,
+	ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+	ROUND(avg(resolution_hours), 2) AS average_hours,
+	MIN(resolution_hours) as minimum,
+	MAX(resolution_hours) as maximum
+from service_requests_clean
+where resolution_hours is not null
+group by created_year
+order by created_year;
+
+/*
+Findings — Annual Closure-Time Trends
+
+- Median recorded closure time peaked in 2021
+  at 13.77 hours and declined to 5.75 hours in 2026.
+
+- Mean closure time peaked in 2022 at 753.60 hours
+  and declined to 136.72 hours in 2026.
+
+- Mean closure times substantially exceeded medians
+  across all seven years.
+
+- Maximum closure times consistently decreased
+  across creation years.
+
+- More recent requests have had less time to close,
+  introducing potential right-censoring and selection
+  bias into comparisons of completed closure intervals.
+
+- The 2026 sample covers January through September.
+
+- Declining recorded closure times alone do not
+  establish improvements in service performance.
+*/
+
+
+
+-- 3.4.2 — Missing closure intervals by year
+Select 
+	created_year,
+	count(*) as requests,
+	count(resolution_hours) as non_null_count,
+	count(*) - count(resolution_hours) as null_count,
+	ROUND(
+		(count(*) - count(resolution_hours)) * 100.0 /count(*), 2
+		)
+		as percent_null
+from service_requests_clean
+group by created_year
+order by created_year;
+
+/*
+Findings — Missing Closure Intervals by Year
+
+- Between 2020 and 2025, the percentage of records
+  without valid closure intervals ranged from
+  1.12% to 2.81%.
+
+- In 2026, this percentage increased to 5.71%,
+  approximately 3.5 times the 2025 percentage.
+
+- The 2026 cohort accounts for approximately 34%
+  of all records without valid closure intervals.
+
+- Excluding these records disproportionately affects
+  the most recent creation year.
+
+- Unequal observation periods and exclusion rates
+  limit the comparability of annual closure metrics.
+
+- Further investigation is needed to distinguish
+  unresolved requests from other reasons for
+  missing closure intervals.
+*/
+
+-- 3.4.3 — Monthly missing closure intervals
+Select 
+	created_month,
+	count(*) as requests,
+	count(resolution_hours) as non_null_count,
+	count(*) - count(resolution_hours) as null_count,
+	ROUND(
+		(count(*) - count(resolution_hours)) * 100.0 /count(*), 2
+		)
+		as percent_null
+from service_requests_clean
+where created_year = 2026
+group by created_month
+order by created_month;
+
+/*
+Findings — Monthly Missing Closure Intervals (2026)
+
+- The percentage of missing closure intervals
+  generally increased throughout 2026.
+
+- January had the lowest percentage (2.03%),
+  while September had the highest (16.20%).
+
+- September's exclusion rate was approximately
+  eight times that of January.
+
+- Each month contained 22,222 sampled requests,
+  eliminating unequal monthly sample sizes as
+  an explanation for this pattern.
+
+- These findings are consistent with shorter
+  observation periods contributing to missing
+  closure intervals in recent months.
+
+- Comparisons based exclusively on valid closure
+  intervals may underestimate closure durations
+  for more recent creation cohorts.
+*/
+
+
+-- 3.4.4 Monthly closure-time trends
+select
+	created_year,
+	created_month,
+	count(*) as requests,
+	ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+	ROUND(avg(resolution_hours), 2) AS average_hours
+from service_requests_clean
+where resolution_hours is not NULL 
+group by created_year, created_month 
+order by created_year, created_month;
+
+/*
+Filters to requests created in August 2020.
+
+Groups requests by complaint_type_clean.
+
+Counts total sampled requests.
+
+Counts requests with valid closure intervals.
+
+Calculates median and mean resolution_hours.
+
+Calculates the percentage of requests without
+valid closure intervals.
+
+Orders by total requests descending.
+
+Returns the top 10 complaint types.
+
+Retains records with NULL resolution_hours.
+*/
+
+
+-- 3.4.5 — August 2020 anomaly investigation
+SELECT 
+	complaint_type_clean,
+	count(*) as requests,
+	ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+	ROUND(avg(resolution_hours), 2) AS average_hours,
+	count(resolution_hours) as non_null_count,
+	count(*) - count(resolution_hours) as null_count,
+	ROUND(
+		(count(*) - count(resolution_hours)) * 100.0 /count(*), 2
+		)
+		as percent_null
+from service_requests_clean
+where 
+	created_year = 2020 
+	and created_month = 8
+group by complaint_type_clean
+order by requests desc
+limit 10;
+
+/*
+Findings — August 2020 Anomaly Investigation
+
+- Damaged Tree accounted for 12,353 requests,
+  representing 74.12% of the monthly sample.
+
+- Tree-related complaint categories collectively
+  represented approximately 77.3% of the sample.
+
+- Damaged Tree had a median recorded closure time
+  of 172.26 hours and a missing closure interval
+  rate of 20.24%.
+
+- Damaged Tree accounted for approximately 89%
+  of the month's missing closure intervals.
+
+- The concentration of tree-related complaints
+  suggests complaint composition may have
+  contributed to the unusually high monthly median.
+
+- External events may explain the unusual complaint
+  composition, but causation has not been established.
+*/
+
+
+-- 3.4.6 — Anomaly sensitivity analysis
+
+select
+	created_year,
+	created_month,
+	count(*) as requests,
+	ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+	ROUND(avg(resolution_hours), 2) AS average_hours
+from service_requests_clean
+where resolution_hours is not NULL 
+	and created_year = 2020 
+	and created_month = 8
+	and (complaint_type_clean <> 'Damaged Tree'
+		OR complaint_type_clean is null)
+group by created_year, created_month 
+order by created_year, created_month;
+
+/*
+Findings — August 2020 Sensitivity Analysis
+
+- Excluding Damaged Tree reduced the number of
+  valid closure records from 13,855 to 4,002.
+
+- Median recorded closure time decreased from
+  148.75 to 56.19 hours (62.22% decrease).
+
+- Mean recorded closure time increased from
+  1,341.18 to 1,723.96 hours (28.54% increase).
+
+- The opposing changes demonstrate the sensitivity
+  of aggregate metrics to complaint composition
+  and the distribution of closure durations.
+
+- The remaining median still exceeded those of
+  adjacent months, indicating that Damaged Tree
+  does not fully account for the anomaly.
+
+- This exclusion was performed for sensitivity
+  analysis only. All records are retained in
+  the cleaned dataset.
+*/

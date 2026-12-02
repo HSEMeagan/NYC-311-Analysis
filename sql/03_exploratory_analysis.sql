@@ -1014,3 +1014,93 @@ Findings — August 2020 Sensitivity Analysis
   analysis only. All records are retained in
   the cleaned dataset.
 */
+
+
+-- 3.4.7 — Rolling averages
+
+with monthly_metrics as (
+	select
+		created_year,
+		created_month,
+		count(*) as requests,
+		ROUND(MEDIAN(resolution_hours), 2) AS median_hours,
+		ROUND(avg(resolution_hours), 2) AS average_hours
+	from service_requests_clean
+	where resolution_hours is not NULL 
+	group by created_year, created_month 
+	order by created_year, created_month
+)
+Select
+	created_year,
+	created_month,
+	requests,
+	median_hours,
+	average_hours,
+	round(
+		avg(median_hours) OVER (
+			order by created_year, created_month
+			rows between 2 preceding and current row
+			), 2
+		) as rolling_median_avg,
+	round(
+		avg(average_hours) OVER (
+			order by created_year, created_month
+			rows between 2 preceding and current row
+			), 2
+		) as rolling_mean_avg
+from monthly_metrics
+order by created_year, created_month;
+
+/*
+Findings — 3.4.7 Rolling Closure-Time Trends
+
+- Three-month trailing rolling averages smooth
+  short-term fluctuations in monthly closure times,
+  making longer-term trends easier to identify.
+
+- The August 2020 anomaly continued to influence
+  the rolling average of monthly medians through
+  October 2020, demonstrating how extreme observations
+  can affect multiple rolling windows.
+
+- The rolling average of monthly means peaked at
+  967.06 hours in November 2022.
+
+- A general downward trend in the rolling average
+  of monthly means is visible from late 2022 onward,
+  reaching 106.12 hours in September 2026.
+
+- Rolling averages of monthly medians continued to
+  fluctuate throughout the study period, suggesting
+  possible seasonal patterns.
+
+Methodological Considerations:
+
+- Each month receives equal weight regardless of
+  the number of valid closure records.
+
+- January and February 2020 contain incomplete
+  rolling windows due to limited historical data.
+
+- Rolling averages of monthly medians are not
+  equivalent to calculating the median of all
+  individual requests within a three-month period.
+
+- Shorter observation periods and higher exclusion
+  rates in recent months limit the comparability
+  of closure-time metrics over time.
+
+- The observed downward trend does not independently
+  establish improvements in service delivery
+  performance.
+
+Conclusion:
+
+Rolling averages provide a clearer representation
+of temporal trends but do not eliminate underlying
+selection bias, differences in complaint composition,
+or the influence of extreme observations.
+
+These limitations will be explored further during
+the statistical analysis phase using Python.
+*/

@@ -723,17 +723,19 @@ FROM service_requests_clean
 WHERE resolution_hours IS NOT NULL
     AND created_year = 2020
     AND created_month = 8
-    AND (complaint_type_clean <> 'Damaged Tree'
-        OR complaint_type_clean IS NULL)
+    AND complaint_type_clean <> 'Damaged Tree'
 GROUP BY created_year, created_month
 ORDER BY created_year, created_month;
 
 -- Findings:
--- Previously reported exclusion of Damaged Tree reduced valid records from 13,855 to 4,002
--- and median from 148.75 to 56.19 hours (-62.22%); mean rose from 1,341.18 to 1,723.96
--- (+28.54%). The remaining median exceeded adjacent months. Sensitivity check only; no
--- records deleted. Recheck figures with the NULL-inclusive predicate above (the
--- earlier query excluded NULL complaint types).
+-- Excluding Damaged Tree reduced valid records from 13,855 to 4,002.
+-- Median closure time decreased from 148.75 to 56.19 hours (-62.22%),
+-- while the mean increased from 1,341.18 to 1,723.96 hours (+28.54%).
+-- Opposing changes demonstrate sensitivity to complaint composition.
+-- The remaining median exceeded adjacent months, indicating that
+-- Damaged Tree does not fully explain the anomaly.
+-- The filter also excludes NULL complaint types.
+-- Sensitivity analysis only; no records were deleted.
 
 -- 3.4.7 Rolling averages
 
